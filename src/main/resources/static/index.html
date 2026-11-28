@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Real Time Page Analytics - Kafka Streams</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/smoothie/1.36.1/smoothie.min.js"></script>
+    <style>
+        body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; }
+        h1 { font-size: 20px; margin: 0 0 4px; }
+        p.sub { color: #94a3b8; margin: 0 0 20px; font-size: 14px; }
+        .cards { display: flex; gap: 16px; margin-bottom: 20px; }
+        .card { background: #1e293b; border-radius: 10px; padding: 14px 20px; min-width: 140px; }
+        .card .label { font-size: 13px; color: #94a3b8; }
+        .card .value { font-size: 28px; font-weight: 600; }
+        canvas { background: #000; border-radius: 10px; width: 100%; }
+        #status { font-size: 13px; margin-top: 10px; color: #94a3b8; }
+    </style>
+</head>
+<body>
+<h1>Stream Data Analytics en temps réel</h1>
+<p class="sub">Nombre de visites par page (durée &gt; 100 ms) sur les 5 dernières secondes — Kafka Streams + SSE</p>
+
+<div class="cards" id="cards"></div>
+<canvas id="chart" width="1100" height="380"></canvas>
+<div id="status">Connexion…</div>
+
+<script>
+    const colors = ["#22d3ee", "#f472b6", "#a3e635", "#fbbf24", "#a78bfa", "#fb7185"];
+    const smoothie = new SmoothieChart({ tooltip: true, minValue: 0, interpolation: "linear", grid: { strokeStyle: "#1e293b" } });
+    smoothie.streamTo(document.getElementById("chart"), 1000);
+
+    const series = {};   // page -> TimeSeries
+    let colorIdx = 0;
+
+    function ensureSeries(page) {
+        if (!series[page]) {
+            const ts = new TimeSeries();
+            const color = colors[colorIdx++ % colors.length];
+            smoothie.addTimeSeries(ts, { strokeStyle: color, lineWidth: 3 });
+            series[page] = ts;
+            const card = document.createElement("div");
+            card.className = "card";
+            card.innerHTML = `<div class="label" style="color:${color}">Page ${page}</div><div class="value" id="v-${page}">0</div>`;
+            document.getElementById("cards").appendChild(card);
+        }
+        return series[page];
+    }
+
+    const source = new EventSource("/analytics");
+    source.onopen = () => document.getElementById("status").textContent = "Connecté à /analytics";
+    source.onerror = () => document.getElementById("status").textContent = "Connexion perdue, nouvel essai…";
+    source.addEventListener("message", evt => {
+        const data = JSON.parse(evt.data);
+        const now = Date.now();
+        Object.keys(series).forEach(p => { if (!(p in data)) data[p] = 0; });
+        for (const page in data) {
+            ensureSeries(page).append(now, data[page]);
+            document.getElementById("v-" + page).textContent = data[page];
+        }
+    });
+</script>
+</body>
+</html>
